@@ -13,13 +13,13 @@ WorldWideView is a **real-time geospatial intelligence engine** visualizing live
 | Framework | Next.js 16 (App Router, `output: "standalone"`) |
 | Language | TypeScript 5, strict mode |
 | 3D Engine | CesiumJS + Resium (Google Photorealistic 3D Tiles) |
-| State | Zustand (9 slices: globe, layers, timeline, ui, filter, data, config, favorites, geojson) |
+| State | Zustand (8 slices: globe, layers, timeline, ui, filter, data, config, favorites) |
 | Event Bus | Custom typed `DataBus` (pub/sub singleton) |
 | Styling | Vanilla CSS — **no Tailwind** |
 | Database | PostgreSQL via Prisma 7 |
-| Auth | NextAuth v5 beta (Credentials provider, JWT sessions) |
+| Auth | NextAuth v5 beta (local/demo editions — Credentials, JWT); Supabase Auth (cloud edition, `@supabase/ssr`) — see ADR-003 |
 | Package Manager | pnpm (monorepo with `pnpm-workspace.yaml`) |
-| Testing | Vitest + jsdom + React Testing Library |
+| Testing | Vitest + jsdom + React Testing Library; Playwright for E2E |
 | Deployment | Docker multi-stage build → Coolify |
 
 ---
@@ -31,7 +31,7 @@ Agents MUST respect these at all times:
 - **Plugin source of truth**: `@worldwideview/wwv-plugin-sdk` — never define plugin types locally.
 - **All-Bundle Model**: every plugin is dynamically imported via `loadPluginFromManifest` using `import(/* webpackIgnore: true */ entry)`. Legacy `StaticDataPlugin` / `DeclarativePlugin` runtimes are deprecated.
 - **Agnostic frontend**: each plugin **MUST declare its own `streamUrl`**; do not assume one shared pipe.
-- **Nine Zustand slices** under `src/core/state/`: access via `useStore` in React, `useStore.getState()` elsewhere.
+- **Eight Zustand slices** under `src/core/state/`: access via `useStore` in React, `useStore.getState()` elsewhere.
 - **Primitive-based rendering**: Point/Billboard/Label/Polyline collections only. Never mix `size`/`outlineWidth`/`outlineColor` onto billboard entities — GPU silently clips.
 - **Three editions** via `NEXT_PUBLIC_WWV_EDITION` (`local` / `cloud` / `demo`); feature flags in `src/core/edition.ts`.
 - **Nested git clones**: `local-plugins/` (community plugins) and `local-seeders/community/` + `local-seeders/private/` (seeders) are **independent git repos cloned inside this repo, gitignored from it**. Each has its own remote. Run `git pull` inside each before editing; commits/pushes there go to their own upstream — not to `worldwideview`. See `.agents/context/ecosystem-repositories.md`.
@@ -102,12 +102,13 @@ These load automatically when you read/edit files matching their paths:
 | `.agents/rules/deployment-and-testing.md` | `Dockerfile`, `docker-compose.yml`, `.github/**`, `next.config.ts` |
 | `.agents/rules/e2e-testing.md` | `tests/**`, `public/e2e-fixtures/**`, `playwright.config.ts` |
 | `.agents/rules/context-bloat-protection.md` | `*.txt`, `*.log`, `*.out`, `*.dump` |
+| `.agents/rules/garbage-collection.md` | Not path-scoped — read before touching the daily GC bot (`scripts/gc-scan.mjs`, `.github/workflows/garbage-collector.yml`) |
 
 ---
 
 ## 9. On-Demand Context (read explicitly when needed)
 
-See `.agents/context/INDEX.md` for the full navigation table. Key files:
+`.agents/context/` is `.gitignore`d — populated locally per checkout, not committed. A missing/empty dir here is expected in a fresh clone or worktree, not a broken link. See `.agents/context/INDEX.md` for the full navigation table. Key files:
 
 | When to read | File |
 |---|---|---|
@@ -126,6 +127,7 @@ See `.agents/context/INDEX.md` for the full navigation table. Key files:
 | Slash commands | `.agents/context/slash-commands.md` |
 | OpenCode vs Claude Code tooling differences | `.agents/context/opencode-compatibility.md` |
 | Canonical terminology across all systems | `.agents/context/terminology.md` |
+| Architectural decisions (8 ADRs as of this writing) | `docs/architecture/decisions/` (tracked in git; see `architectural-decision-records` skill) |
 
 ---
 
@@ -133,16 +135,13 @@ See `.agents/context/INDEX.md` for the full navigation table. Key files:
 
 | Command | Description | File |
 |---|---|---|
-| `/commit` | **Required before every commit** — bump semver + conventional commit | `.agents/skills/commit/SKILL.md` |
-| `/remember` | Save a lesson or fact into permanent memory | `.agents/skills/remember/SKILL.md` |
-| `/pr-review` | 6-role comprehensive pull request review | `.agents/skills/pr-review/SKILL.md` |
-| `/local-dev` | Check, start, troubleshoot local dev environment | `.agents/workflows/local-dev.md` |
-| `/data-engine-cli` | Use the wwv-data-engine CLI wrapper | `.agents/workflows/data-engine-cli.md` |
-| `/debugging-coolify` | Troubleshoot deployed apps on Coolify via MCP/SSH | `.agents/workflows/debugging-coolify.md` |
-| `/five` | Five Whys root cause analysis | `.agents/workflows/five.md` |
-| `/stitch-to-nextjs` | Generate UI with Stitch MCP, port into Next.js | `.agents/workflows/stitch-to-nextjs.md` |
 | `/branch-cleanup` | **Post-merge teardown** — commit leftovers, delete plan file, remove worktree via worktree-manager | `.agents/skills/branch-cleanup/SKILL.md` |
 | `/triage-issue` | Triage a single issue (plugin/feature/bug/question) per `TRIAGE.md`; confirm before any state change | `.agents/workflows/triage-issue.md` |
+| `/plugin-new` | End-to-end plugin pipeline — worktree → GSD research/plan/build/UAT → dual-repo PRs → npm publish → teardown; user gates at plan approval, UAT sign-off, publish, teardown | `.agents/skills/plugin-new/SKILL.md` |
+| `/full-manual-e2e` | **User-triggered only** — full 3-server WWV ecosystem E2E (auth+install validation via chrome-devtools MCP) | `.agents/skills/full-manual-e2e/SKILL.md` |
+| `/worktree <branch>` | Create a sibling worktree via the `worktree-manager` subagent (Worktrunk `git-wt`) | `.agents/commands/worktree.md` |
+
+> `/commit`, `/remember`, `/pr-review`, `/local-dev`, `/data-engine-cli`, `/debugging-coolify`, `/five`, `/stitch-to-nextjs` no longer exist under `.agents/skills/` or `.agents/workflows/` — treat as removed. First-time local setup now runs via root `local-dev.sh` / `local-dev.ps1`; PR review is handled by the `code-reviewer` agent (`.agents/agents/code-reviewer.md`).
 
 ---
 
@@ -150,21 +149,24 @@ See `.agents/context/INDEX.md` for the full navigation table. Key files:
 
 | Skill | When to Use |
 |---|---|
-| `worldwideview-plugin-creation` | **Use when creating any plugin** — strict architectural checklist |
-| `plugin-creation-master-guide.md` | Decision matrix for choosing plugin architecture |
-| `osm-static-plugin-creation.md` | Creating static GeoJSON plugins from OpenStreetMap |
-| `database-operations.md` | Prisma schema changes, migrations, database queries |
-| `database-incident-recovery-procedures.md` | Safely restoring a broken production database |
+| `worldwideview-plugin-creation` | **Use when creating any plugin** — strict architectural checklist. Now at `.agents/workflows/worldwideview-plugin-creation/SKILL.md` |
+| `researching-plugins` | Evaluate data sources/APIs and plan a new plugin before writing code — `.agents/workflows/researching-plugins/SKILL.md` |
+| `architectural-decision-records` | Before any load-bearing architecture change or standard bypass — write an ADR in `docs/architecture/decisions/` |
+| `migrate-legacy-plugin` | Move a plugin from `packages/` to `local-plugins/`; fix hardcoded engine URLs / ESM seeder bundling |
+| `playwright-testing` | Writing/modifying Playwright E2E tests, especially mock-plugin fixtures |
+| `using-git-worktrees` | Provisioning isolated worktrees via Worktrunk (`git-wt`) |
+| `worktree-bootstrap` | Fully bootstrap a new worktree — env vars, deps, Prisma client, dev-server boot check |
+| `recall-context` | Reconstruct prior-session context from observation history/memory at session start |
 
-52 global skills available. See `.agents/global-skills-index.md`.
+`plugin-creation-master-guide.md`, `osm-static-plugin-creation.md`, `database-operations.md`, and `database-incident-recovery-procedures.md` were removed; that guidance now lives inline in `.agents/rules/deployment-and-testing.md` (OSM plugins are scaffolded via `node packages/wwv-cli/dist/index.js create <name> --local`, not a standalone skill). No `global-skills-index.md` is currently checked into this repo — the table above plus `/plugin-new` (§10) is the current canonical list of project-local skills; see `.agents/skills/*/SKILL.md` and `.agents/workflows/*/SKILL.md` directly for the authoritative set.
 
 ---
 
 ## 12. Pull Request & Commit Guidelines
 
-- **Commit format**: Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`). Use `/commit` workflow.
+- **Commit format**: Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`); bump semver per §5. The `/commit` skill file is currently missing from `.agents/skills/commit/` — apply the bump + Conventional Commit convention manually until it's restored.
 - **Required checks**: `pnpm test` and `pnpm build` must pass before merge.
-- **Review**: Use `/pr-review` for comprehensive multi-role review.
+- **Review**: `/pr-review` (multi-role) was removed; use the `code-reviewer` agent (`.agents/agents/code-reviewer.md`) for a read-only diff review, and `security-reviewer` for auth/plugin/marketplace-touching changes.
 - **Worktrees**: Use `git-wt switch --create <branch>` and `git-wt remove` (never `rm -rf` a worktree — orphans the PostgreSQL Docker volume). After a PR merges, use `/branch-cleanup` to commit leftovers, delete the plan file, and remove the worktree in one flow.
 
 ---
